@@ -1,161 +1,118 @@
-import { useState } from 'react'
 import type { FormField, FieldType } from '@/types'
-// Inline ID generator — no uuid package needed
-const uuidv4 = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
-
-const FIELD_TYPES: { value: FieldType; label: string }[] = [
-  { value: 'text',     label: 'Text' },
-  { value: 'email',    label: 'Email' },
-  { value: 'phone',    label: 'Phone' },
-  { value: 'number',   label: 'Number' },
-  { value: 'textarea', label: 'Long Text' },
-  { value: 'select',   label: 'Dropdown' },
-  { value: 'checkbox', label: 'Checkbox' },
-  { value: 'file',     label: 'File Upload' },
+import { ArrowDown, ArrowUp, Trash2, Plus } from 'lucide-react'
+export const fixed: FormField[] = [
+  { id: 'attendee_name', label: 'Full name', type: 'text', required: true },
+  { id: 'attendee_email', label: 'Email address', type: 'email', required: true },
 ]
-
-const DEFAULT_FIELDS: FormField[] = [
-  { id: 'attendee_name',  label: 'Full Name',     type: 'text',  required: true,  placeholder: 'Your full name' },
-  { id: 'attendee_email', label: 'Email Address', type: 'email', required: true,  placeholder: 'your@email.com' },
-]
-
-interface Props {
-  value:    FormField[]
-  onChange: (fields: FormField[]) => void
+const options = {
+  text: 'Short answer',
+  email: 'Email',
+  phone: 'Phone',
+  number: 'Number',
+  textarea: 'Long answer',
+  select: 'Dropdown',
+  checkbox: 'Checkbox',
+  file: 'File link',
 }
-
-export default function FormBuilder({ value, onChange }: Props) {
-  const [editingId, setEditingId] = useState<string | null>(null)
-
-  const add = () => {
-    const newField: FormField = {
-      id:       uuidv4().slice(0, 8),
-      label:    'New Field',
-      type:     'text',
-      required: false,
-    }
-    onChange([...value, newField])
-    setEditingId(newField.id)
+export default function FormBuilder({
+  value,
+  onChange,
+}: {
+  value: FormField[]
+  onChange: (fields: FormField[]) => void
+}) {
+  function update(index: number, patch: Partial<FormField>) {
+    onChange(value.map((f, i) => (i === index ? { ...f, ...patch } : f)))
   }
-
-  const update = (id: string, patch: Partial<FormField>) => {
-    onChange(value.map(f => f.id === id ? { ...f, ...patch } : f))
+  function move(i: number, j: number) {
+    const next = value.slice()
+    next.splice(j, 0, ...next.splice(i, 1))
+    onChange(next)
   }
-
-  const remove = (id: string) => {
-    onChange(value.filter(f => f.id !== id))
-    if (editingId === id) setEditingId(null)
-  }
-
-  const moveUp   = (i: number) => { if (i === 0) return; const a = [...value]; [a[i-1], a[i]] = [a[i], a[i-1]]; onChange(a) }
-  const moveDown = (i: number) => { if (i === value.length - 1) return; const a = [...value]; [a[i], a[i+1]] = [a[i+1], a[i]]; onChange(a) }
-
   return (
-    <div className="space-y-6">
-      {/* Default locked fields */}
-      <div>
-        <div className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">
-          Default Fields (always included)
-        </div>
-        <div className="space-y-2">
-          {DEFAULT_FIELDS.map(f => (
-            <div key={f.id} className="flex flex-wrap items-center gap-3 p-3 bg-white/5 border border-white/10 rounded-xl opacity-70">
-              <span className="text-sm text-gray-500 cursor-not-allowed">⊟</span>
-              <span className="flex-1 text-sm font-medium text-gray-300 min-w-[120px]">{f.label}</span>
-              <span className="badge badge-free text-[11px]">{f.type}</span>
-              <span className="badge badge-published text-[11px]">required</span>
-              <span className="text-[11px] text-gray-500 font-medium tracking-wide">locked</span>
+    <div className="stack">
+      <h2>Registration questions</h2>
+      <p>
+        Full name and email are required for every pass. Paid events also collect a bank reference and
+        screenshot.
+      </p>
+      {value.map((f, i) => (
+        <fieldset className="line stack" key={f.id}>
+          <div className="spread">
+            <strong>Question {i + 1}</strong>
+            <div className="row">
+              <button aria-label="Move up" type="button" disabled={!i} onClick={() => move(i, i - 1)}>
+                <ArrowUp />
+              </button>
+              <button
+                aria-label="Move down"
+                type="button"
+                disabled={i === value.length - 1}
+                onClick={() => move(i, i + 1)}
+              >
+                <ArrowDown />
+              </button>
+              <button
+                type="button"
+                aria-label="Remove question"
+                onClick={() => onChange(value.filter((x) => x.id !== f.id))}
+              >
+                <Trash2 />
+              </button>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Custom fields */}
-      {value.length > 0 && (
-        <div>
-          <div className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">
-            Custom Fields
           </div>
-          <div className="space-y-2">
-            {value.map((field, i) => (
-              <div key={field.id} className="flex flex-col">
-                {/* Collapsed row */}
-                <div 
-                  className={`
-                    flex flex-wrap sm:flex-nowrap items-center gap-3 p-3 cursor-pointer transition-colors
-                    ${editingId === field.id ? 'bg-indigo-500/10 border-indigo-500/50 rounded-t-xl border-t border-x' : 'bg-white/5 border-white/10 rounded-xl border hover:bg-white/10'}
-                  `}
-                  onClick={() => setEditingId(editingId === field.id ? null : field.id)}
-                >
-                  {/* Reorder arrows */}
-                  <div className="flex flex-col gap-0.5 shrink-0">
-                    <button type="button" onClick={e => { e.stopPropagation(); moveUp(i) }}
-                      className="text-[10px] text-gray-500 hover:text-gray-300 p-0.5 leading-none transition-colors">▲</button>
-                    <button type="button" onClick={e => { e.stopPropagation(); moveDown(i) }}
-                      className="text-[10px] text-gray-500 hover:text-gray-300 p-0.5 leading-none transition-colors">▼</button>
-                  </div>
-
-                  <span className="flex-1 text-sm font-medium text-gray-200 min-w-[120px] truncate">{field.label}</span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="badge badge-free text-[11px]">{field.type}</span>
-                    {field.required && <span className="badge badge-published text-[11px]">required</span>}
-                    <button type="button" onClick={e => { e.stopPropagation(); remove(field.id) }}
-                      className="text-lg text-gray-500 hover:text-red-400 p-1 leading-none transition-colors"
-                      title="Remove field">×</button>
-                  </div>
-                </div>
-
-                {/* Expanded editor */}
-                {editingId === field.id && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-indigo-500/5 border border-indigo-500/50 border-t-0 rounded-b-xl backdrop-blur-sm">
-                    <div>
-                      <label className="label">Field Label</label>
-                      <input className="input" value={field.label}
-                        onChange={e => update(field.id, { label: e.target.value })}
-                        placeholder="e.g. Roll Number" />
-                    </div>
-                    <div>
-                      <label className="label">Field Type</label>
-                      <select className="input" value={field.type}
-                        onChange={e => update(field.id, { type: e.target.value as FieldType })}>
-                        {FIELD_TYPES.map(t => (
-                          <option key={t.value} value={t.value}>{t.label}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="label">Placeholder</label>
-                      <input className="input" value={field.placeholder || ''}
-                        onChange={e => update(field.id, { placeholder: e.target.value })}
-                        placeholder="Hint text shown in the field" />
-                    </div>
-                    <div className="flex items-center pt-2 sm:pt-6">
-                      <label className="flex items-center gap-2.5 cursor-pointer">
-                        <input type="checkbox" checked={field.required}
-                          onChange={e => update(field.id, { required: e.target.checked })}
-                          className="w-4 h-4 rounded border-gray-600 text-indigo-500 focus:ring-indigo-500/30 bg-black/40" />
-                        <span className="text-sm font-medium text-gray-200">Required field</span>
-                      </label>
-                    </div>
-                    {field.type === 'select' && (
-                      <div className="sm:col-span-2">
-                        <label className="label">Options (one per line)</label>
-                        <textarea className="input" rows={3}
-                          value={(field.options || []).join('\n')}
-                          onChange={e => update(field.id, { options: e.target.value.split('\n').filter(Boolean) })}
-                          placeholder={'Option A\nOption B\nOption C'} />
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
+          <div className="pair">
+            <label>
+              Question
+              <input required value={f.label} onChange={(e) => update(i, { label: e.target.value })} />
+            </label>
+            <label>
+              Answer type
+              <select value={f.type} onChange={(e) => update(i, { type: e.target.value as FieldType })}>
+                {Object.entries(options).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-        </div>
-      )}
-
-      <button type="button" onClick={add} className="btn btn-ghost w-full justify-center border-dashed border-2 border-white/10 hover:border-white/20 py-3">
-        + Add Custom Field
+          {f.type === 'select' ? (
+            <label>
+              Choices, one per line
+              <textarea
+                required
+                value={f.options?.join('\n') || ''}
+                onChange={(e) => update(i, { options: e.target.value.split('\n') })}
+              />
+            </label>
+          ) : (
+            <label>
+              Hint
+              <input
+                value={f.placeholder || ''}
+                onChange={(e) => update(i, { placeholder: e.target.value })}
+              />
+            </label>
+          )}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={f.required}
+              onChange={(e) => update(i, { required: e.target.checked })}
+            />
+            Required answer
+          </label>
+        </fieldset>
+      ))}
+      <button
+        type="button"
+        onClick={() =>
+          onChange([...value, { id: crypto.randomUUID(), label: '', type: 'text', required: false }])
+        }
+      >
+        <Plus />
+        Add question
       </button>
     </div>
   )
