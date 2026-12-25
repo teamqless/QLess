@@ -25,6 +25,7 @@ export const useSubmitRegistration = (slug: string) => {
   return useMutation({
     mutationFn: async (payload: {
       form_data: Record<string, string>
+      payment_ref?: string
       payment_screenshot_url?: string
     }) => {
       const { data } = await api.post(`/registrations/submit/${slug}`, payload)

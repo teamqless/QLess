@@ -35,7 +35,7 @@ interface EventAnalytics {
     capacity: number | null
     capacity_pct: number | null
   }
-  timeline: Record<string, number>  // { "2026-01-15": 12, ... }
+  timeline: Record<string, number> // { "2026-01-15": 12, ... }
 }
 
 export const useEventAnalytics = (eventId: string) => {
@@ -52,14 +52,14 @@ export const useEventAnalytics = (eventId: string) => {
 // CSV export — triggers a browser download
 export const exportCSV = async (eventId: string, eventTitle: string) => {
   const token = localStorage.getItem('eventflow_token')
-  const response = await fetch(
-    `${import.meta.env.VITE_API_URL}/dashboard/export/${eventId}`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  )
+  const response = await fetch(`${import.meta.env.VITE_API_URL}/dashboard/export/${eventId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) throw Error('Export failed')
   const blob = await response.blob()
-  const url  = URL.createObjectURL(blob)
-  const a    = document.createElement('a')
-  a.href     = url
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
   a.download = `${eventTitle}-attendees.csv`
   a.click()
   URL.revokeObjectURL(url)

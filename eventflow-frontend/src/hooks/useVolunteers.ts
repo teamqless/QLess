@@ -2,12 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import api from '@/lib/api'
 
 export function useVolunteers() {
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, refetch, error } = useQuery({
     queryKey: ['volunteers'],
     queryFn: async () => {
-      const { data } = await api.get('/volunteers')
-      return data
+      const { data } = await api.get('/scanner/volunteers')
+      return data.volunteers
     },
   })
-  return { data, isLoading, refetch }
+  return { data, isLoading, refetch, error }
 }

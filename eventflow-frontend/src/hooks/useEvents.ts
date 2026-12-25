@@ -50,7 +50,8 @@ export const useCreateEvent = () => {
       const { data } = await api.post('/events', payload)
       return data.event as Event
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['events'] }),
+    onSuccess: () =>
+      Promise.all(['events', 'dashboard'].map((key) => qc.invalidateQueries({ queryKey: [key] }))),
   })
 }
 
@@ -77,7 +78,8 @@ export const usePublishEvent = (id: string) => {
       const { data } = await api.patch(`/events/${id}/publish`)
       return data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['events', id] }),
+    onSuccess: () =>
+      Promise.all(['events', 'dashboard'].map((key) => qc.invalidateQueries({ queryKey: [key] }))),
   })
 }
 
@@ -88,6 +90,7 @@ export const useDeleteEvent = () => {
     mutationFn: async (id: string) => {
       await api.delete(`/events/${id}`)
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['events'] }),
+    onSuccess: () =>
+      Promise.all(['events', 'dashboard'].map((key) => qc.invalidateQueries({ queryKey: [key] }))),
   })
 }

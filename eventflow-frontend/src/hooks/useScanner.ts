@@ -38,7 +38,7 @@ export const useScan = () => {
       const { data } = await api.post(
         '/scanner/scan',
         { token },
-        { headers: { Authorization: `Bearer ${volunteerToken}` } }
+        { validateStatus: status => status === 200 || status === 409, headers: { Authorization: `Bearer ${volunteerToken}` } }
       )
       return data
     },
