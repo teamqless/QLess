@@ -104,7 +104,7 @@ router.get('/export/:eventId', requireAuth, async (req, res) => {
     const headers = ['Registration ID', ...fields.map(f => f.label), 'Status', 'Payment Status', 'Registered At', 'Checked In At']
     const rows    = (registrations || []).map(reg => {
       const formValues = fields.map(f => `"${String(reg.form_data?.[f.id] || '').replace(/"/g,'""')}"`)
-      return [reg.id.slice(0,8).toUpperCase(), ...formValues, reg.status, reg.payment_status, reg.created_at, reg.qr_codes?.[0]?.scanned_at || ''].join(',')
+      return [reg.id.slice(0,8).toUpperCase(), ...formValues, reg.status, reg.payment_status, reg.created_at, (reg.qr_codes?.[0] ?? reg.qr_codes)?.scanned_at || ''].join(',')
     })
 
     const csv = [headers.join(','), ...rows].join('\n')
@@ -134,7 +134,7 @@ router.get('/export-sheets/:eventId', requireAuth, async (req, res) => {
       row['Status']        = reg.status
       row['Payment']       = reg.payment_status
       row['Registered At'] = reg.created_at
-      row['Checked In']    = reg.qr_codes?.[0]?.scanned_at || ''
+      row['Checked In']    = (reg.qr_codes?.[0] ?? reg.qr_codes)?.scanned_at || ''
       return row
     })
 
