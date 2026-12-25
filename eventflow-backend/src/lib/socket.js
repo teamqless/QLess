@@ -28,12 +28,20 @@ const init = (httpServer) => {
 
   _io.on('connection', (socket) => {
     // Volunteer / admin joins an event room to get live scan updates
-    socket.on('join_event', ({ eventId, token }) => {
+    socket.on('join_event', async ({ eventId, token }) => {
       if (!eventId) return
       // Basic token check — just verify it's a valid JWT format
       try {
         const jwt = require('jsonwebtoken')
-        jwt.verify(token, process.env.JWT_SECRET)
+        const user = jwt.verify(token, process.env.JWT_SECRET)
+        if (!user.clubId || user.type || (user.role && (user.role !== 'volunteer' || user.eventId !== eventId))) return
+        const db = require('./supabase')
+        const { data } = await db.from('events').select('id').eq('id', eventId).eq('club_id', user.clubId).single()
+        if (!data) return
+        if (user.role === 'volunteer') {
+          const active = await db.from('volunteers').select('id').eq('id', user.volunteerId).eq('is_active', true).single()
+          if (!active.data) return
+        }
         socket.join(`event:${eventId}`)
         socket.emit('joined', { eventId, room: `event:${eventId}` })
       } catch {

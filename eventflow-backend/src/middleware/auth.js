@@ -12,6 +12,7 @@ const requireAuth = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!decoded.clubId || decoded.role || decoded.type) return res.status(403).json({ error: 'Club access only' });
     req.club = decoded;   // { clubId, email, plan, name }
     next();
   } catch (err) {
