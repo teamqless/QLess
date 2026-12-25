@@ -41,7 +41,7 @@ router.get('/', requireAuth, async (req, res) => {
     const { status } = req.query
     let query = supabase
       .from('events')
-      .select('id, title, slug, status, event_date, venue, capacity, entry_fee, theme_color, banner_url, created_at, registrations(count)')
+      .select('id, title, slug, status, registration_type, event_date, venue, capacity, entry_fee, theme_color, banner_url, created_at, registrations(count)')
       .eq('club_id', req.club.clubId)
       .order('created_at', { ascending: false })
     if (status) query = query.eq('status', status)
@@ -147,16 +147,18 @@ router.get('/:id', requireAuth, async (req, res) => {
     const [
       { count: totalRegistrations },
       { count: approvedRegistrations },
+      { count: pendingRegistrations },
       { count: scannedCount },
     ] = await Promise.all([
       supabase.from('registrations').select('id', { count: 'exact', head: true }).eq('event_id', event.id),
       supabase.from('registrations').select('id', { count: 'exact', head: true }).eq('event_id', event.id).eq('status', 'approved'),
+      supabase.from('registrations').select('id', { count: 'exact', head: true }).eq('event_id', event.id).eq('status', 'pending'),
       supabase.from('qr_codes').select('id', { count: 'exact', head: true }).eq('event_id', event.id).not('scanned_at', 'is', null),
     ])
 
     return res.json({
       event,
-      stats: { total: totalRegistrations, approved: approvedRegistrations, scanned: scannedCount, pending: totalRegistrations - approvedRegistrations },
+      stats: { total: totalRegistrations, approved: approvedRegistrations, scanned: scannedCount, pending: pendingRegistrations },
     })
   } catch (err) { return res.status(500).json({ error: 'Internal server error' }) }
 })
@@ -165,9 +167,10 @@ router.get('/:id', requireAuth, async (req, res) => {
 
 router.patch('/:id', requireAuth, async (req, res) => {
   try {
-    const { data: existing } = await supabase.from('events').select('id').eq('id', req.params.id).eq('club_id', req.club.clubId).single()
+    const { data: existing } = await supabase.from('events').select('id,status').eq('id', req.params.id).eq('club_id', req.club.clubId).single()
     if (!existing) return res.status(404).json({ error: 'Event not found' })
 
+    if (existing.status === 'completed' || req.body.status === 'completed') return res.status(409).json({ error: 'Use the event completion action' })
     if (req.body.form_fields) {
       const { count } = await supabase.from('registrations').select('id', { count: 'exact', head: true }).eq('event_id', req.params.id)
       if (count > 0 && req.body.registration_type !== 'sheet') return res.status(400).json({ error: 'Form fields cannot be changed after registrations have been received' })
@@ -189,9 +192,11 @@ router.patch('/:id/publish', requireAuth, async (req, res) => {
   try {
     const { data: event } = await supabase.from('events').select('*').eq('id', req.params.id).eq('club_id', req.club.clubId).single()
     if (!event) return res.status(404).json({ error: 'Event not found' })
+    if (event.entry_fee > 0 && event.registration_type === 'sheet') return res.status(400).json({ error: 'Use native registration for paid events' })
     if (event.registration_type === 'native' && !event.form_fields.length) return res.status(400).json({ error: 'Add at least one form field before publishing' })
     if (event.registration_type === 'sheet' && !event.sheet_url) return res.status(400).json({ error: 'Google Sheet URL is required for sheet-based events' })
 
+    if (event.status === 'completed') return res.status(409).json({ error: 'Event already completed' })
     const newStatus = event.status === 'published' ? 'draft' : 'published'
     const { data: updated } = await supabase.from('events').update({ status: newStatus }).eq('id', req.params.id).select('id, status, slug').single()
 
@@ -228,8 +233,15 @@ router.post('/:id/bulk-qr', requireAuth, async (req, res) => {
 
     if (!registrations || !registrations.length) return res.status(400).json({ error: 'No approved registrations found' })
 
-    const toProcess = registrations.filter(r => !r.qr_codes || !r.qr_codes[0] || !r.qr_codes[0].email_sent)
-    if (!toProcess.length) return res.json({ message: 'All approved attendees have already received their QR codes.' })
+    for (const reg of registrations) {
+      if (reg.qr_codes && !Array.isArray(reg.qr_codes)) reg.qr_codes = [reg.qr_codes]
+    }
+    const { data: jobs, error: jobError } = await supabase.from('event_mail').select('registration_id, registrations!inner(event_id)')
+      .eq('registrations.event_id',event.id).eq('kind','pass').is('sent_at',null).lt('attempts',5)
+    if (jobError) throw jobError
+    const queued = new Set(jobs.map(j => j.registration_id))
+    const toProcess = registrations.filter(r => !queued.has(r.id) && !r.qr_codes?.[0]?.email_sent)
+    if (!toProcess.length) return res.json({ message: 'All passes are already sent or queued.' })
 
     const { generateQRCode } = require('../services/qr')
     const { sendQREmail } = require('../services/email')
