@@ -1,7 +1,7 @@
 const { Resend }   = require('resend')
 const nodemailer   = require('nodemailer')
 
-const resend = new Resend(process.env.RESEND_API_KEY)
+const resend = process.env.RESEND_API_KEY && new Resend(process.env.RESEND_API_KEY)
 
 // ─── Main: send QR email ──────────────────────────────────────────────────────
 
@@ -9,7 +9,7 @@ const sendQREmail = async ({ registration, event, qrCode }) => {
   const to = registration.attendee_email
   if (!to) {
     console.warn('No email address for registration:', registration.id)
-    return
+    throw Error('Missing recipient')
   }
 
   const club         = event.clubs || {}
@@ -21,14 +21,16 @@ const sendQREmail = async ({ registration, event, qrCode }) => {
       })
     : 'Date TBA'
 
+  const attachment = { filename: 'entry-pass.png', content: await require('qrcode').toBuffer(qrCode.token, { width: 512, margin: 4 }) }
+  const escape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
   const html = buildQREmailHTML({
-    attendeeName,
-    eventTitle:     event.title,
+    attendeeName: escape(attendeeName),
+    eventTitle: escape(event.title),
     eventDate,
-    venue:          event.venue || 'Venue TBA',
-    clubName:       club.smtp_from_name || club.name || 'EventFlow',
-    themeColor,
-    qrImageUrl:     qrCode.qr_image_url,
+    venue: escape(event.venue || 'Venue TBA'),
+    clubName: escape(club.smtp_from_name || club.name || 'EventFlow'),
+    themeColor: /^#[0-9a-f]{6}$/i.test(themeColor) ? themeColor : '#6366f1',
+    qrImageUrl:     club.smtp_host && club.smtp_user && club.smtp_pass ? 'cid:entry-pass' : null,
     registrationId: registration.id,
   })
 
@@ -44,39 +46,42 @@ const sendQREmail = async ({ registration, event, qrCode }) => {
       pass:      club.smtp_pass,
       fromName:  club.smtp_from_name  || club.name || 'EventFlow',
       fromEmail: club.smtp_from_email || club.smtp_user,
-      to, subject, html,
+      to, subject, html, attachment,
     })
   } else {
     // Default: send via Resend using onboarding@resend.dev
-    // This works on Resend free tier without domain verification
     // To use your own domain, verify it at resend.com/domains
     console.log(`Sending via Resend to ${to}`)
     await sendViaResend({
       fromName:  club.name || 'EventFlow',
       fromEmail: process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev',
-      to, subject, html,
+      to, subject, html, attachment,
     })
   }
 
   // Mark email as sent
   const supabase = require('../lib/supabase')
-  await supabase
+  const { error: dbError } = await supabase
     .from('qr_codes')
     .update({ email_sent: true, email_sent_at: new Date().toISOString() })
     .eq('id', qrCode.id)
-    .catch(e => console.error('Failed to update email_sent flag:', e))
+
+  if (dbError) {
+    console.error('Failed to update email_sent flag:', dbError)
+  }
 
   console.log(`✅ QR email sent to ${to} for event "${event.title}"`)
 }
 
 // ─── Send via Resend ──────────────────────────────────────────────────────────
 
-const sendViaResend = async ({ fromName, fromEmail, to, subject, html }) => {
+const sendViaResend = async ({ fromName, fromEmail, to, subject, html, attachment }) => {
   const { data, error } = await resend.emails.send({
     from:    `${fromName} <${fromEmail}>`,
     to,
     subject,
     html,
+    attachments: attachment ? [attachment] : undefined,
   })
 
   if (error) {
@@ -90,13 +95,13 @@ const sendViaResend = async ({ fromName, fromEmail, to, subject, html }) => {
 
 // ─── Send via SMTP (nodemailer) ───────────────────────────────────────────────
 
-const sendViaSMTP = async ({ host, port, user, pass, fromName, fromEmail, to, subject, html }) => {
+const sendViaSMTP = async ({ host, port, user, pass, fromName, fromEmail, to, subject, html, attachment }) => {
   const transporter = nodemailer.createTransport({
     host,
     port:   Number(port),
     secure: Number(port) === 465,
     auth:   { user, pass },
-    tls:    { rejectUnauthorized: false },
+    connectionTimeout: 15000, socketTimeout: 30000,
   })
 
   const info = await transporter.sendMail({
@@ -104,6 +109,7 @@ const sendViaSMTP = async ({ host, port, user, pass, fromName, fromEmail, to, su
     to,
     subject,
     html,
+    attachments: attachment ? [{ ...attachment, cid: 'entry-pass' }] : undefined,
   })
 
   console.log('SMTP response:', info.messageId)
@@ -114,7 +120,7 @@ const sendViaSMTP = async ({ host, port, user, pass, fromName, fromEmail, to, su
 
 const sendEmail = async ({ to, subject, html, club = {} }) => {
   const fromName  = club.smtp_from_name  || 'EventFlow'
-  const fromEmail = club.smtp_from_email || process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'
+  const fromEmail = club.smtp_from_email || club.smtp_user || process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'
 
   if (club.smtp_host && club.smtp_user && club.smtp_pass) {
     await sendViaSMTP({
@@ -175,7 +181,7 @@ const buildQREmailHTML = ({
                 ? `<img src="${qrImageUrl}" alt="QR Entry Pass" width="220" height="220"
                      style="display:block;margin:0 auto;border-radius:10px;border:4px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.1);">`
                 : `<div style="padding:20px;text-align:center;">
-                     <p style="color:#6b7280;font-size:14px;margin:0 0 8px;">QR image unavailable.</p>
+                     <p style="color:#6b7280;font-size:14px;margin:0 0 8px;">Open the attached entry-pass.png to show your QR code.</p>
                      <p style="color:#9ca3af;font-size:12px;margin:0;">Registration ID: <strong>${registrationId.slice(0,8).toUpperCase()}</strong></p>
                    </div>`
               }
@@ -188,7 +194,7 @@ const buildQREmailHTML = ({
           <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:20px;">
             <tr><td style="padding:14px 16px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;">
               <p style="margin:0;font-size:12px;color:#92400e;line-height:1.6;">
-                💡 <strong>Tip:</strong> Screenshot this QR now in case you lose internet access at the venue.
+                💡 <strong>Tip:</strong> Save your QR image now in case you lose internet access at the venue.
                 Keep your phone charged.
               </p>
             </td></tr>
