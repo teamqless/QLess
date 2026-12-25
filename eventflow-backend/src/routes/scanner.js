@@ -5,6 +5,10 @@ const { requireAuth, requireVolunteer } = require('../middleware/auth')
 const socketLib = require('../lib/socket')
 
 const router = express.Router()
+const gateLimit = require('express-rate-limit')({
+  windowMs: 60000, max: 120, keyGenerator: req => req.volunteer.volunteerId,
+  message: { error: 'Volunteer scan limit reached' },
+})
 
 // ─── POST /scanner/volunteers — create ───────────────────────────────────────
 
@@ -19,6 +23,10 @@ router.post('/volunteers', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Access code must be at least 4 characters' })
     }
 
+    if (event_id) {
+      const { data } = await supabase.from('events').select('id').eq('id',event_id).eq('club_id',req.club.clubId).single()
+      if (!data) return res.status(404).json({ error: 'Event not found' })
+    }
     // Check uniqueness within this club only
     const { data: existing } = await supabase
       .from('volunteers')
@@ -108,11 +116,6 @@ router.delete('/volunteers/:id', requireAuth, async (req, res) => {
 })
 
 // ─── POST /scanner/login ──────────────────────────────────────────────────────
-// BUG FIXES:
-// 1. Removed .single() — allows multiple devices with same code simultaneously
-// 2. Fixed Supabase OR filter for null event_id (was broken with template literal)
-// 3. event_id is now optional — volunteers with no event_id can log in to any event
-
 router.post('/login', async (req, res) => {
   try {
     const { access_code, event_id } = req.body
@@ -121,70 +124,21 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'access_code is required' })
     }
 
-    // FIX: Use separate queries instead of broken .or() with null check
-    // First try exact event match, then fall back to club-wide volunteer
-    let volunteer = null
+    if (!event_id) return res.status(400).json({ error: 'Open the event scanner link' })
+    const { data: event } = await supabase.from('events').select('id, title, club_id, theme_color')
+      .eq('id',event_id).in('status',['published','closed']).single()
+    if (!event) return res.status(403).json({ error: 'Event unavailable' })
+    const { data: volunteer } = await supabase.from('volunteers').select('*, clubs(name)')
+      .eq('club_id',event.club_id).eq('access_code',access_code.toUpperCase()).eq('is_active',true)
+      .or('event_id.is.null,event_id.eq.' + event.id).single()
+    if (!volunteer) return res.status(401).json({ error: 'Invalid access code' })
 
-    // Try event-specific volunteer first
-    if (event_id) {
-      const { data } = await supabase
-        .from('volunteers')
-        .select('*, clubs(id, name)')
-        .eq('access_code', access_code.toUpperCase())
-        .eq('is_active', true)
-        .eq('event_id', event_id)
-        .limit(1)
-
-      if (data && data.length > 0) volunteer = data[0]
-    }
-
-    // If not found, try club-wide volunteer (event_id IS NULL)
-    if (!volunteer) {
-      const { data } = await supabase
-        .from('volunteers')
-        .select('*, clubs(id, name)')
-        .eq('access_code', access_code.toUpperCase())
-        .eq('is_active', true)
-        .is('event_id', null)
-        .limit(1)
-
-      if (data && data.length > 0) volunteer = data[0]
-    }
-
-    if (!volunteer) {
-      return res.status(401).json({ error: 'Invalid access code. Check the code and try again.' })
-    }
-
-    // If event_id provided, validate it belongs to this club
-    let event = null
-    if (event_id) {
-      const { data: eventData } = await supabase
-        .from('events')
-        .select('id, title, status, club_id, theme_color')
-        .eq('id', event_id)
-        .eq('club_id', volunteer.club_id)
-        .single()
-
-      if (!eventData) {
-        return res.status(404).json({ error: 'Event not found. Check the event ID.' })
-      }
-      if (eventData.status !== 'published' && eventData.status !== 'completed') {
-        return res.status(403).json({ error: 'This event is not currently active for scanning.' })
-      }
-      event = eventData
-    }
-
-    // FIX: No event_id required — if volunteer is club-wide and no event_id given,
-    // they can still log in and scan for any event in the club
-    // The event_id in the JWT is optional — scanner uses it for live stats only
-
-    // FIX: Multi-device support — we sign a new JWT every time, no session conflict
     const token = jwt.sign(
       {
         role:        'volunteer',
         volunteerId: volunteer.id,
         clubId:      volunteer.club_id,
-        eventId:     event_id || null,     // null = club-wide, can scan any event
+        eventId:     event.id,
         name:        volunteer.name,
         iat:         Math.floor(Date.now() / 1000),  // unique per login
       },
@@ -206,7 +160,7 @@ router.post('/login', async (req, res) => {
 
 // ─── POST /scanner/scan ───────────────────────────────────────────────────────
 
-router.post('/scan', requireVolunteer, async (req, res) => {
+router.post('/scan', requireVolunteer, gateLimit, async (req, res) => {
   try {
     const { token } = req.body
     if (!token) return res.status(400).json({ error: 'QR token is required' })
@@ -234,119 +188,40 @@ router.post('/scan', requireVolunteer, async (req, res) => {
       return res.status(403).json(payload)
     }
 
-    // Verify the event belongs to this volunteer's club
-    const { data: event } = await supabase
-      .from('events')
-      .select('id, club_id')
-      .eq('id', qrEventId)
-      .eq('club_id', clubId)
-      .single()
-
-    if (!event) {
-      const payload = { result: 'invalid', message: 'QR code belongs to a different club' }
-      return res.status(403).json(payload)
+    if (decoded.type !== 'eventflow_qr' || !registrationId || !qrEventId || !volunteerEventId) {
+      return res.status(400).json({ result: 'invalid', message: 'Invalid entry pass' })
     }
-
-    // Fetch QR record
-    const { data: qrCode, error: qrErr } = await supabase
-      .from('qr_codes')
-      .select('*, registrations(attendee_name, attendee_email, status, form_data)')
-      .eq('registration_id', registrationId)
-      .eq('event_id', qrEventId)
-      .single()
-
-    if (qrErr || !qrCode) {
-      const payload = { result: 'invalid', message: 'QR code not found in system' }
-      socketLib.broadcastScan(qrEventId, payload)
-      return res.status(404).json(payload)
-    }
-
-    // Check approval status
-    if (qrCode.registrations.status !== 'approved') {
-      await supabase.from('scan_logs').insert({
-        qr_code_id: qrCode.id, event_id: qrEventId,
-        registration_id: registrationId, volunteer_id: volunteerId, result: 'rejected',
-      })
-      const payload = {
-        result: 'rejected', message: 'This registration has not been approved',
-        attendee: { name: qrCode.registrations.attendee_name },
-      }
-      socketLib.broadcastScan(qrEventId, payload)
-      return res.status(403).json(payload)
-    }
-
-    // ONE-SCAN ENFORCEMENT
-    if (qrCode.scanned_at !== null) {
-      await supabase.from('scan_logs').insert({
-        qr_code_id: qrCode.id, event_id: qrEventId,
-        registration_id: registrationId, volunteer_id: volunteerId, result: 'already_scanned',
-      })
-      const payload = {
-        result: 'already_scanned', message: 'This QR has already been used for entry',
-        scanned_at: qrCode.scanned_at,
-        attendee: { name: qrCode.registrations.attendee_name, email: qrCode.registrations.attendee_email },
-      }
-      socketLib.broadcastScan(qrEventId, payload)
-      return res.status(409).json(payload)
-    }
-
-    // Mark as scanned atomically
-    const { data: updated } = await supabase
-      .from('qr_codes')
-      .update({ scanned_at: new Date().toISOString(), scanned_by: volunteerId })
-      .eq('id', qrCode.id)
-      .is('scanned_at', null)
-      .select()
-      .single()
-
-    if (!updated) {
-      const payload = { result: 'already_scanned', message: 'Just scanned by another device' }
-      socketLib.broadcastScan(qrEventId, payload)
-      return res.status(409).json(payload)
-    }
-
-    // Log success
-    await supabase.from('scan_logs').insert({
-      qr_code_id: qrCode.id, event_id: qrEventId,
-      registration_id: registrationId, volunteer_id: volunteerId, result: 'success',
+    const { data, error } = await supabase.rpc('admit_pass', {
+      eid: qrEventId, cid: clubId, rid: registrationId, vid: volunteerId, pass: token,
     })
-
-    const successPayload = {
-      result: 'success', message: 'Entry granted',
-      attendee: {
-        name:      qrCode.registrations.attendee_name,
-        email:     qrCode.registrations.attendee_email,
-        form_data: qrCode.registrations.form_data,
-      },
-      scanned_at: updated.scanned_at,
-      volunteer:  req.volunteer.name,
-    }
-
-    socketLib.broadcastScan(qrEventId, successPayload)
-
-    // Update live stats
-    const { count: scannedIn }    = await supabase.from('qr_codes').select('id', { count: 'exact', head: true }).eq('event_id', qrEventId).not('scanned_at', 'is', null)
-    const { count: totalApproved } = await supabase.from('registrations').select('id', { count: 'exact', head: true }).eq('event_id', qrEventId).eq('status', 'approved')
-    socketLib.broadcastStats(qrEventId, { scanned_in: scannedIn, total_approved: totalApproved })
-
-    return res.json(successPayload)
+    if (error) throw error
+    socketLib.broadcastScan(qrEventId, data)
+    if (data.result !== 'success') return res.status(data.result === 'already_scanned' ? 409 : 403).json(data)
+    res.json(data)
+    const [scanned, approved] = await Promise.all([
+      supabase.from('qr_codes').select('id', { count: 'exact', head: true }).eq('event_id', qrEventId).not('scanned_at','is',null),
+      supabase.from('registrations').select('id', { count: 'exact', head: true }).eq('event_id', qrEventId).eq('status','approved'),
+    ])
+    if (!scanned.error && !approved.error) socketLib.broadcastStats(qrEventId, { scanned_in: scanned.count, total_approved: approved.count })
   } catch (err) {
-    console.error('Scan error:', err)
+    console.error('Scan error:', err.message)
+    if (res.headersSent) return
     return res.status(500).json({ error: 'Internal server error' })
   }
 })
 
 // ─── GET /scanner/live/:eventId ───────────────────────────────────────────────
 
-router.get('/live/:eventId', requireVolunteer, async (req, res) => {
+router.get('/live/:eventId', requireVolunteer, gateLimit, async (req, res) => {
   try {
     const eid = req.params.eventId
 
-    // Club-wide volunteers can access any event in their club
-    if (req.volunteer.eventId && req.volunteer.eventId !== eid) {
+    if (req.volunteer.eventId !== eid) {
       return res.status(403).json({ error: 'Access denied for this event' })
     }
 
+    const { data: active } = await supabase.from('volunteers').select('id').eq('id',req.volunteer.volunteerId).eq('is_active',true).single()
+    if (!active) return res.status(403).json({ error: 'Volunteer inactive' })
     const { count: totalApproved } = await supabase
       .from('registrations').select('id', { count: 'exact', head: true })
       .eq('event_id', eid).eq('status', 'approved')
