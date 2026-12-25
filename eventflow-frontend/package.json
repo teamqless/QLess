@@ -6,9 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:ui": "node tests/interface.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/fraunces": "^6.0.0",
+    "@fontsource-variable/public-sans": "^6.0.0",
     "@fontsource/inter": "^5.2.8",
     "@fontsource/jetbrains-mono": "^5.2.8",
     "@fontsource/space-grotesk": "^5.2.10",
@@ -44,7 +47,9 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.19",
+    "playwright-core": "^1.66.1",
     "postcss": "^8.4.41",
+    "prettier": "^3.10.3",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.5.3",
     "vite": "^5.4.0"
