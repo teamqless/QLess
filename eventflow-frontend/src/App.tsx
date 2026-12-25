@@ -1,82 +1,92 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Suspense, lazy, useEffect } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { isAuthenticated, isAdminAuthenticated } from '@/lib/auth'
-
-import AuthLayout      from '@/components/layout/AuthLayout'
-import AdminLayout     from '@/components/layout/AdminLayout'
-
-import Landing         from '@/pages/Landing'
-import Login           from '@/pages/Login'
-import Dashboard       from '@/pages/Dashboard'
-import EventList       from '@/pages/EventList'
-import EventCreate     from '@/pages/EventCreate'
-import EventDetail     from '@/pages/EventDetail'
-import Register        from '@/pages/Register'
-import RegisterSuccess from '@/pages/RegisterSuccess'
-import ScannerLogin    from '@/pages/ScannerLogin'
-import Scanner         from '@/pages/Scanner'
-import Volunteers      from '@/pages/Volunteers'
-import Profile         from '@/pages/Profile'
-import SheetImport     from '@/pages/SheetImport'
-import NotFound        from '@/pages/NotFound'
-
-import AdminDashboard  from '@/pages/admin/AdminDashboard'
-import CreateClub      from '@/pages/admin/CreateClub'
-
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  return isAuthenticated() ? <>{children}</> : <Navigate to="/login" replace />
-}
-
-function AdminProtectedRoute({ children }: { children: React.ReactNode }) {
-  return isAdminAuthenticated() ? <>{children}</> : <Navigate to="/login" replace />
-}
-
+import AdminLayout from '@/components/layout/AdminLayout'
+import Landing from '@/pages/Landing'
+import Login from '@/pages/Login'
+const Dashboard = lazy(() => import('@/pages/Dashboard'))
+const EventList = lazy(() => import('@/pages/EventList'))
+const EventCreate = lazy(() => import('@/pages/EventCreate'))
+const EventDetail = lazy(() => import('@/pages/EventDetail'))
+const Register = lazy(() => import('@/pages/Register'))
+const RegisterSuccess = lazy(() => import('@/pages/RegisterSuccess'))
+const ScannerLogin = lazy(() => import('@/pages/ScannerLogin'))
+const Scanner = lazy(() => import('@/pages/Scanner'))
+const Volunteers = lazy(() => import('@/pages/Volunteers'))
+const Profile = lazy(() => import('@/pages/Profile'))
+const SheetImport = lazy(() => import('@/pages/SheetImport'))
+const NotFound = lazy(() => import('@/pages/NotFound'))
+const Settings = lazy(() => import('@/pages/Settings'))
+const Pricing = lazy(() => import('@/pages/Pricing'))
+const Signup = lazy(() => import('@/pages/Signup'))
+const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'))
+const CreateClub = lazy(() => import('@/pages/admin/CreateClub'))
+const AdminLogin = lazy(() => import('@/pages/admin/AdminLogin'))
 export default function App() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    document.title =
+      (pathname
+        .split('/')
+        .filter(Boolean)[0]
+        ?.replace(/^./, (s) => s.toUpperCase()) || 'Campus events') + ' · QLess'
+  }, [pathname])
   return (
     <>
-      <Toaster
-        theme="dark"
-        position="top-right"
-        toastOptions={{
-          style: {
-            background: 'oklch(0.18 0.025 255 / 0.9)',
-            backdropFilter: 'blur(20px)',
-            border: '1px solid oklch(1 0 0 / 0.1)',
-            color: 'oklch(0.98 0.005 240)',
-          },
-        }}
-      />
-      <Routes>
-        {/* ── Public ────────────────────────────────────── */}
-        <Route path="/"                       element={<Landing />} />
-        <Route path="/register/:slug"         element={<Register />} />
-        <Route path="/register/:slug/success" element={<RegisterSuccess />} />
-        <Route path="/scanner/login"          element={<ScannerLogin />} />
-        <Route path="/scanner/ready"          element={<Scanner />} />
-        <Route path="/scanner/:eventId"       element={<Scanner />} />
-
-        {/* ── Auth ──────────────────────────────────────── */}
-        <Route element={<AuthLayout />}>
+      <Toaster position="top-center" closeButton />
+      <Suspense
+        fallback={
+          <div className="empty" role="status">
+            Loading…
+          </div>
+        }
+      >
+        <Routes>
+          <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
-        </Route>
-
-        {/* ── Admin Dashboard ───────────────────────────── */}
-        <Route element={<AdminProtectedRoute><AdminLayout /></AdminProtectedRoute>}>
-          <Route path="/admin/dashboard"  element={<AdminDashboard />} />
-          <Route path="/admin/create-club" element={<CreateClub />} />
-        </Route>
-
-        {/* ── Protected dashboard (now uses AdminLayout internally) */}
-        <Route path="/dashboard"  element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="/events"     element={<ProtectedRoute><EventList /></ProtectedRoute>} />
-        <Route path="/events/new" element={<ProtectedRoute><EventCreate /></ProtectedRoute>} />
-        <Route path="/events/:id" element={<ProtectedRoute><EventDetail /></ProtectedRoute>} />
-        <Route path="/volunteers" element={<ProtectedRoute><Volunteers /></ProtectedRoute>} />
-        <Route path="/profile"    element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-        <Route path="/import"     element={<ProtectedRoute><SheetImport /></ProtectedRoute>} />
-
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+          <Route path="/admin/login" element={<AdminLogin />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/pricing" element={<Pricing />} />
+          <Route path="/register/:slug" element={<Register />} />
+          <Route path="/register/:slug/success" element={<RegisterSuccess />} />
+          <Route path="/scanner/login" element={<ScannerLogin />} />
+          <Route
+            path="/scanner/ready"
+            element={
+              <Navigate
+                replace
+                to={
+                  localStorage.getItem('scanner_event_id')
+                    ? '/scanner/' + localStorage.getItem('scanner_event_id')
+                    : '/scanner/login'
+                }
+              />
+            }
+          />
+          <Route path="/scanner/:eventId" element={<Scanner />} />
+          <Route
+            element={
+              isAdminAuthenticated() ? <AdminLayout admin /> : <Navigate to="/admin/login" replace />
+            }
+          >
+            <Route path="/admin/dashboard" element={<AdminDashboard />} />
+            <Route path="/admin/create-club" element={<CreateClub />} />
+          </Route>
+          <Route element={isAuthenticated() ? <AdminLayout /> : <Navigate to="/login" replace />}>
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/events" element={<EventList />} />
+            <Route path="/events/new" element={<EventCreate />} />
+            <Route path="/events/:id" element={<EventDetail />} />
+            <Route path="/volunteers" element={<Volunteers />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/import" element={<SheetImport />} />
+          </Route>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
     </>
   )
 }
