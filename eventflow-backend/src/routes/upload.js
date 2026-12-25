@@ -28,27 +28,13 @@ router.post('/payment-screenshot', upload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    const ext = req.file.originalname.split('.').pop().toLowerCase();
-    const filePath = `payment-screenshots/${uuidv4()}.${ext}`;
-
-    const { error } = await supabase.storage
-      .from('eventflow-uploads')
-      .upload(filePath, req.file.buffer, {
-        contentType: req.file.mimetype,
-        upsert: false,
-      });
-
-    if (error) {
-      console.error('Upload error:', error);
-      return res.status(500).json({ error: 'Failed to upload file' });
-    }
-
-    const { data: urlData } = supabase.storage
-      .from('eventflow-uploads')
-      .getPublicUrl(filePath);
-
-    return res.json({ url: urlData.publicUrl });
-
+    const ext = { 'image/jpeg': 'jpg', 'image/png': 'png' }[req.file.mimetype]
+    if (!ext) return res.status(400).json({ error: 'Please upload JPEG or PNG' })
+    const path = uuidv4() + '.' + ext
+    const { error } = await supabase.storage.from('payment-proofs')
+      .upload(path, req.file.buffer, { contentType: req.file.mimetype })
+    if (error) return res.status(500).json({ error: 'Failed to store payment proof' })
+    return res.json({ url: path })
   } catch (err) {
     console.error('Upload error:', err);
     return res.status(500).json({ error: err.message || 'Upload failed' });
