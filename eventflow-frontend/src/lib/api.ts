@@ -12,7 +12,7 @@ const api = axios.create({
 // Auto-attach JWT to every request
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('eventflow_token')
-  if (token) {
+  if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`
   }
   return config
@@ -22,13 +22,16 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    if (
+      error.response?.status === 401 &&
+      !/^\/(scanner|admin|auth\/(login|change-password))/.test(error.config?.url || '')
+    ) {
       localStorage.removeItem('eventflow_token')
       localStorage.removeItem('eventflow_club')
       window.location.href = '/login'
     }
     return Promise.reject(error)
-  }
+  },
 )
 
 export default api

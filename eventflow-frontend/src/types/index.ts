@@ -12,6 +12,7 @@ export interface Club {
   phone?: string
   logo_url?: string
   plan: Plan
+  smtp_port?: number
   smtp_host?: string
   smtp_from_name?: string
   smtp_from_email?: string
@@ -33,6 +34,7 @@ export type EventStatus = 'draft' | 'published' | 'closed' | 'completed'
 
 export interface Event {
   id: string
+  clubs?: {name:string;logo_url?:string;college?:string}
   club_id: string
   title: string
   description?: string
@@ -70,6 +72,8 @@ export interface Registration {
   form_data: Record<string, string>
   attendee_name: string
   attendee_email?: string
+  payment_ref?: string
+  review_note?: string
   payment_screenshot_url?: string
   payment_status: PaymentStatus
   status: RegistrationStatus
