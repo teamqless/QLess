@@ -1,5 +1,8 @@
 # EventFlow — Complete Project
 
+> 📖 **Comprehensive Master Specification:**  
+> For the complete architectural blueprint, user workflows, database schema, API contracts, gate security, and design tokens, see [PROJECT_DOCUMENTATION.md](file:///c:/Users/rahul/OneDrive/Desktop/eventflow-complete/PROJECT_DOCUMENTATION.md).
+
 ## What's built (Phase 1 + 2 + 3)
 
 ### Backend (eventflow-backend) — Deploy to Render
