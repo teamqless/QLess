@@ -20,15 +20,16 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }))
 
 const globalLimiter = rateLimit({ windowMs: 15*60*1000, max: 300, message: { error: 'Too many requests' } })
 const authLimiter   = rateLimit({ windowMs: 15*60*1000, max: 20,  message: { error: 'Too many login attempts' } })
-const scanLimiter   = rateLimit({ windowMs: 1*60*1000,  max: 120, message: { error: 'Scan rate limit exceeded' } })
 
+app.use('/scanner/login', authLimiter)
+app.use('/scanner', require('./routes/scanner'))
 app.use(globalLimiter)
 
 app.use('/auth',          authLimiter, require('./routes/auth'))
 app.use('/admin',                      require('./routes/admin'))
 app.use('/events',                     require('./routes/events'))
 app.use('/registrations',              require('./routes/registrations'))
-app.use('/scanner',       scanLimiter, require('./routes/scanner'))
+app.use('/automation', require('./routes/automation'))
 app.use('/upload',                     require('./routes/upload'))
 app.use('/dashboard',                  require('./routes/dashboard'))
 app.use('/billing',                    require('./routes/billing'))
@@ -47,6 +48,12 @@ app.use((err, req, res, next) => { console.error('Unhandled:', err); res.status(
 const ensureStorageBucket = async () => {
   const BUCKET = 'eventflow-uploads'
   const { data: buckets } = await supabase.storage.listBuckets()
+  if (!buckets?.some(b => b.name === 'payment-proofs')) {
+    const { error } = await supabase.storage.createBucket('payment-proofs', {
+      public: false, fileSizeLimit: 5242880, allowedMimeTypes: ['image/jpeg','image/png'],
+    })
+    if (error) console.warn('Private proof bucket:', error.message)
+  }
   if (!buckets?.some(b => b.name === BUCKET)) {
     const { error } = await supabase.storage.createBucket(BUCKET, {
       public: true, fileSizeLimit: 5242880,
@@ -72,6 +79,7 @@ server.listen(PORT, async () => {
   console.log(`\n🚀 EventFlow API v3.0 on port ${PORT}`)
   socketLib.init(server)
   await ensureStorageBucket()
+  require('./services/outbox').poll()
   startKeepAlive(PORT)
 })
 
