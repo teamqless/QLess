@@ -133,6 +133,9 @@ router.post('/import', requireAuth, async (req, res) => {
     if (eventErr || !event) {
       return res.status(404).json({ error: 'Event not found' })
     }
+    if (event.registration_type !== 'sheet' || event.status === 'completed') return res.status(409).json({ error: 'Choose an open sheet event' })
+    if (event.entry_fee > 0) return res.status(400).json({ error: 'Use native registration for paid events' })
+
 
     // Fetch sheet
     const csvUrl = sheetUrlToCSV(sheet_url)
@@ -264,6 +267,9 @@ router.post('/sync', requireAuth, async (req, res) => {
       .single()
 
     if (!event) return res.status(404).json({ error: 'Event not found' })
+
+    if (event.registration_type !== 'sheet' || event.status === 'completed') return res.status(409).json({ error: 'Choose an open sheet event' })
+    if (event.entry_fee > 0) return res.status(400).json({ error: 'Use native registration for paid events' })
 
     const csvUrl   = sheetUrlToCSV(sheet_url)
     const response = await fetch(csvUrl, { signal: AbortSignal.timeout(15000) })
