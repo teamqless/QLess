@@ -1,36 +1,18 @@
-// ============================================================
-// components/scanner/ScanResult.tsx — PHASE 4
-// ============================================================
-// Full-screen result overlay shown for 3 seconds after each scan.
-//
-// Props:
-//   result:    ScanResponse | null
-//   onDismiss: () => void
-//
-// success         → green overlay, ✓ Entry Granted, attendee name
-// already_scanned → amber overlay, ⚠ Already Used, scanned_at time
-// rejected        → red overlay, ✗ Not Approved
-// invalid         → dark red overlay, ✗ Invalid QR Code
-
-export default function ScanResult() {
-  return null // TODO Phase 4
-}
-
-// ============================================================
-// components/scanner/LiveCounter.tsx — PHASE 4
-// ============================================================
-// Live entry counter shown in scanner header.
-// Polls GET /scanner/live/:eventId every 5 seconds via useLiveDashboard()
-//
-// Props:
-//   eventId: string
-//
-// Shows:
-//   - Large number: scanned_in count
-//   - "of {total_approved} approved"
-//   - Small progress bar
-//   - Last scan time
-
-export function LiveCounter() {
-  return null // TODO Phase 4
+import { CheckCircle2, XCircle, Clock } from 'lucide-react'
+import type { ScanResponse } from '@/types'
+export default function ScanResult({ result: r }: { result: ScanResponse }) {
+  const ok = r.result === 'success',
+    used = r.result === 'already_scanned'
+  const Icon = ok ? CheckCircle2 : used ? Clock : XCircle
+  return (
+    <div role="alert" className={'result ' + r.result}>
+      <Icon size={48} />
+      <h1>{ok ? 'Entry granted' : used ? 'Already checked in' : 'Entry not confirmed'}</h1>
+      <strong>{r.attendee?.name}</strong>
+      {!ok && <p>{r.message}</p>}
+      {r.scanned_at && (
+        <p>{new Date(r.scanned_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p>
+      )}
+    </div>
+  )
 }
